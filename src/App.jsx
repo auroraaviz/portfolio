@@ -1,22 +1,37 @@
 import { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import Hero        from './components/Hero'
 import Projects    from './components/Projects'
 import SobreMi     from './components/SobreMi'
 import Habilidades from './components/Habilidades'
 import Contacto    from './components/Contacto'
 
-// Los 4 "modos de cielo" que controlan la paleta de fondo animado en toda la web.
-// para decidir colores y sombras según el momento del día.
+/* ─────────────────────────────────────────────────────────────
+   MODOS DE CIELO
+   ───────────────────────────────────────────────────────────── */
+const UI_DARK = {
+    text:   "#f5eeff",
+    muted:  "#d8c8f5",
+    accent: "#c4b5fd",
+    panel:  "rgba(10,3,24,0.78)",
+    border: "rgba(196,181,253,0.28)",
+};
+const UI_LIGHT = {
+    text:   "#1e0b36",
+    muted:  "#4c3a6e",
+    accent: "#6d28d9",
+    panel:  "rgba(255,255,255,0.82)",
+    border: "rgba(109,40,217,0.25)",
+};
+
 const SKY_MODES = {
-    amanecer:  { top: "#0f051d", mid: "#4a1a6b", bottom: "#f472b6", label: "amanecer",  swatch: ["#0f051d", "#4a1a6b", "#f472b6"], icon: "🌅" },
-    mediodia:  { top: "#7c3aed", mid: "#c4b5fd", bottom: "#a7f3d0", label: "mediodia",  swatch: ["#7c3aed", "#c4b5fd", "#a7f3d0"], icon: "☀️" },
-    atardecer: { top: "#1e0b36", mid: "#8b5cf6", bottom: "#2dd4bf", label: "atardecer", swatch: ["#1e0b36", "#8b5cf6", "#2dd4bf"], icon: "🌆" },
-    noche:     { top: "#03000a", mid: "#0f051d", bottom: "#2e1065", label: "noche",     swatch: ["#03000a", "#0f051d", "#2e1065"], icon: "🌙" },
+    amanecer:  { top: "#0f051d", mid: "#4a1a6b", bottom: "#f472b6", label: "amanecer",  swatch: ["#0f051d", "#4a1a6b", "#f472b6"], icon: "🌅", ui: UI_DARK  },
+    mediodia:  { top: "#7c3aed", mid: "#c4b5fd", bottom: "#a7f3d0", label: "mediodia",  swatch: ["#7c3aed", "#c4b5fd", "#a7f3d0"], icon: "☀️", ui: UI_LIGHT },
+    atardecer: { top: "#1e0b36", mid: "#8b5cf6", bottom: "#2dd4bf", label: "atardecer", swatch: ["#1e0b36", "#8b5cf6", "#2dd4bf"], icon: "🌆", ui: UI_DARK  },
+    noche:     { top: "#03000a", mid: "#0f051d", bottom: "#2e1065", label: "noche",     swatch: ["#03000a", "#0f051d", "#2e1065"], icon: "🌙", ui: UI_DARK  },
 };
 const MODE_KEYS = ["amanecer", "mediodia", "atardecer", "noche"];
 
-// Al cargar la página, elige el modo de cielo según la hora real del visitante.
 const getInitialMode = () => {
     const hour = typeof window !== "undefined" ? new Date().getHours() : 14;
     if (hour >= 5  && hour < 10) return "amanecer";
@@ -25,19 +40,22 @@ const getInitialMode = () => {
     return "noche";
 };
 
-// Detecta móvil una vez y escucha resize, igual que en tus otros componentes
-function useIsMobile() {
-    const [v, setV] = useState(() => typeof window !== "undefined" ? window.innerWidth < 768 : false);
+/* matchMedia en vez de resize: no dispara en cada píxel y es más barato */
+function useIsMobile(query = "(max-width: 767px)") {
+    const [v, setV] = useState(() => typeof window !== "undefined" ? window.matchMedia(query).matches : false);
     useEffect(() => {
-        const h = () => setV(window.innerWidth < 768);
-        window.addEventListener("resize", h);
-        return () => window.removeEventListener("resize", h);
-    }, []);
+        const mq = window.matchMedia(query);
+        const h = (e) => setV(e.matches);
+        setV(mq.matches);
+        mq.addEventListener("change", h);
+        return () => mq.removeEventListener("change", h);
+    }, [query]);
     return v;
 }
 
-// Genera el campo de estrellas de fondo (solo visible en noche/amanecer/atardecer).
-// Se agrupan en 3 "capas" de profundidad 
+/* ─────────────────────────────────────────────────────────────
+   GENERADORES (se ejecutan una sola vez al cargar el módulo)
+   ───────────────────────────────────────────────────────────── */
 const generateStars = (count) =>
     Array.from({ length: count }, (_, i) => {
         const roll = Math.random();
@@ -61,9 +79,6 @@ const generateStars = (count) =>
         };
     });
 
-// Construye los "blobs" que forman una nube individual.
-// El blob 0 siempre es la base, el resto se distribuye
-// en abanico alrededor para dar forma irregular
 const makeBlobs = (base, seedOffset = 0) => {
     const count = Math.floor(Math.random() * 4) + 4;
     return Array.from({ length: count }, (_, i) => {
@@ -80,7 +95,6 @@ const makeBlobs = (base, seedOffset = 0) => {
     });
 };
 
-// Genera un set de nubes para una franja de altura (yMin-yMax) con tamaño y velocidad variables
 const generateClouds = (count, yMin, yMax, sizeMin, sizeMax, speedMin, speedMax) =>
     Array.from({ length: count }, (_, i) => {
         const base     = Math.random() * (sizeMax - sizeMin) + sizeMin;
@@ -88,67 +102,93 @@ const generateClouds = (count, yMin, yMax, sizeMin, sizeMax, speedMin, speedMax)
         return { y: Math.random() * (yMax - yMin) + yMin, base, blobs: makeBlobs(base, i * 0.7), duration, delay: -(Math.random() * duration), opacity: Math.random() * 0.22 + 0.52 };
     });
 
-// Se generan una sola vez al cargar el módulo (no en cada render) para que las estrellas
-// y nubes no cambien de posición cada vez que React vuelve a renderizar    
 const stars      = generateStars(160);
 const cloudsFar  = generateClouds(7,  3, 45, 140, 260,  90, 140);
 const cloudsMid  = generateClouds(6, 30, 68,  80, 160,  60,  95);
 const cloudsNear = generateClouds(8, 55, 96,  45, 110,  35,  65);
 
-// Subsets reducidos para móvil: menos estrellas, sin la capa "near" de nubes,
-// y solo 4/3 nubes en las capas far/mid en vez de 7/6
-const starsMobile     = stars.filter(s => s.layer !== "far" || s.id % 2 === 0).slice(0, 70);
-const cloudsFarMobile = cloudsFar.slice(0, 4);
-const cloudsMidMobile = cloudsMid.slice(0, 3);
+/* Versiones reducidas para móvil*/
+const starsMobile     = stars.filter(s => s.layer !== "far" || s.id % 2 === 0).slice(0, 60);
+const cloudsFarMobile = cloudsFar.slice(0, 3);
+const cloudsMidMobile = cloudsMid.slice(0, 2);
 
-// Franja difuminada diagonal que simula la Vía Láctea — solo en modo noche.
+/* ─────────────────────────────────────────────────────────────
+   CSS GLOBAL
+   ───────────────────────────────────────────────────────────── */
+const GLOBAL_CSS = `
+@keyframes sky-twinkle {
+    0%, 100% { opacity: calc(var(--o) * 0.5); }
+    50%      { opacity: var(--o); }
+}
+@keyframes sky-drift {
+    from { transform: translate3d(calc(var(--w) * -1 - 80px), 0, 0); }
+    to   { transform: translate3d(120vw, 0, 0); }
+}
+.sky-star  { position: absolute; border-radius: 50%; animation: sky-twinkle var(--d) ease-in-out var(--dl) infinite; will-change: opacity; }
+.sky-cloud { position: absolute; left: 0; pointer-events: none; animation: sky-drift var(--d) linear var(--dl) infinite; will-change: transform; }
+
+.sky-selector {
+    position: fixed; z-index: 100;
+    top: max(20px, env(safe-area-inset-top, 20px));
+    left: max(20px, env(safe-area-inset-left, 20px));
+    display: flex; flex-direction: column; gap: 8px;
+}
+.sky-selector button { min-height: 40px; }
+.sky-selector button:focus-visible { outline: 2px solid #fde68a; outline-offset: 3px; }
+
+/* Respeta a quien pide menos movimiento */
+@media (prefers-reduced-motion: reduce) {
+    .sky-star, .sky-cloud { animation: none !important; }
+    .sky-star { opacity: var(--o); }
+    .sky-cloud { transform: translate3d(12vw, 0, 0); }
+}
+`;
+
+/* ─────────────────────────────────────────────────────────────
+   DECORACIÓN NOCTURNA
+   ───────────────────────────────────────────────────────────── */
 function MilkyWay() {
     return (
-        <div style={{ position:"absolute", top:"10%", left:"-10%", width:"120%", height:"45%", background:"linear-gradient(105deg,transparent 20%,rgba(139,92,246,0.06) 40%,rgba(167,139,250,0.1) 52%,rgba(109,40,217,0.07) 64%,transparent 80%)", transform:"rotate(-18deg)", pointerEvents:"none", zIndex:1, filter:"blur(18px)" }} />
+        <div aria-hidden="true" style={{ position:"absolute", top:"10%", left:"-10%", width:"120%", height:"45%", background:"linear-gradient(105deg,transparent 20%,rgba(139,92,246,0.06) 40%,rgba(167,139,250,0.1) 52%,rgba(109,40,217,0.07) 64%,transparent 80%)", transform:"rotate(-18deg)", pointerEvents:"none", zIndex:1, filter:"blur(18px)" }} />
     );
 }
 
-// Manchas de color difuminadas (nebulosas) — solo visibles en modo noche, dan profundidad extra
 function Nebulae() {
     return (
-        <>
+        <div aria-hidden="true">
             <div style={{ position:"absolute", top:"8%", left:"5%", width:"35%", height:"28%", background:"radial-gradient(ellipse at center,rgba(109,40,217,0.18) 0%,transparent 70%)", filter:"blur(30px)", pointerEvents:"none", zIndex:1 }} />
             <div style={{ position:"absolute", top:"35%", right:"8%", width:"28%", height:"22%", background:"radial-gradient(ellipse at center,rgba(45,212,191,0.1) 0%,transparent 70%)", filter:"blur(24px)", pointerEvents:"none", zIndex:1 }} />
             <div style={{ position:"absolute", bottom:"15%", left:"30%", width:"40%", height:"20%", background:"radial-gradient(ellipse at center,rgba(167,139,250,0.08) 0%,transparent 70%)", filter:"blur(20px)", pointerEvents:"none", zIndex:1 }} />
-        </>
+        </div>
     );
 }
 
-// Botón flotante que permite seleccionar el modo de cielo
+/* ─────────────────────────────────────────────────────────────
+   SELECTOR DE CIELO
+   ───────────────────────────────────────────────────────────── */
 function SkySelector({ currentMode, onSelect }) {
     const [expanded, setExpanded] = useState(false);
+    const current = SKY_MODES[currentMode];
     return (
-        <div style={{
-            position: "fixed",
-            top: "max(20px, env(safe-area-inset-top, 20px))",
-            left: "max(20px, env(safe-area-inset-left, 20px))",
-            zIndex: 100,
-            display: "flex",
-            flexDirection: "column",
-            gap: "8px",
-        }}>
-            <motion.button onClick={() => setExpanded(e => !e)} whileHover={{ scale:1.05 }} whileTap={{ scale:0.95 }}
-                style={{ display:"flex", alignItems:"center", gap:"7px", padding:"7px 12px 7px 8px", borderRadius:"20px", background:"rgba(5,1,18,0.6)", backdropFilter:"blur(12px)", border:"1px solid rgba(167,139,250,0.35)", boxShadow:"0 2px 12px rgba(109,40,217,0.3)", cursor:"pointer" }}>
-                <div style={{ width:20, height:20, borderRadius:"50%", flexShrink:0, background:`linear-gradient(to bottom,${SKY_MODES[currentMode].swatch[0]},${SKY_MODES[currentMode].swatch[2]})`, border:"1.5px solid rgba(233,213,255,0.5)" }} />
-                <span style={{ fontFamily:"'DM Mono',monospace", fontSize:"10px", letterSpacing:"1px", textTransform:"uppercase", color:"rgba(233,213,255,0.8)", whiteSpace:"nowrap" }}>{SKY_MODES[currentMode].icon} cielo</span>
+        <div className="sky-selector">
+            <motion.button type="button" onClick={() => setExpanded(e => !e)} whileHover={{ scale:1.05 }} whileTap={{ scale:0.95 }}
+                aria-expanded={expanded} aria-label={`Cambiar el cielo. Ahora: ${current.label}`}
+                style={{ display:"flex", alignItems:"center", gap:"8px", padding:"7px 14px 7px 9px", borderRadius:"22px", background:"rgba(5,1,18,0.72)", backdropFilter:"blur(12px)", border:"1px solid rgba(167,139,250,0.45)", boxShadow:"0 2px 12px rgba(109,40,217,0.3)", cursor:"pointer" }}>
+                <div style={{ width:22, height:22, borderRadius:"50%", flexShrink:0, background:`linear-gradient(to bottom,${current.swatch[0]},${current.swatch[2]})`, border:"1.5px solid rgba(233,213,255,0.6)" }} />
+                <span style={{ fontFamily:"'DM Mono',monospace", fontSize:"13px", letterSpacing:"1px", textTransform:"uppercase", color:"#f5eeff", whiteSpace:"nowrap" }}>{current.icon} cielo</span>
             </motion.button>
             <AnimatePresence>
                 {expanded && (
                     <motion.div initial={{ opacity:0, y:-8, scale:0.92 }} animate={{ opacity:1, y:0, scale:1 }} exit={{ opacity:0, y:-8, scale:0.92 }} transition={{ duration:0.2, ease:"easeOut" }}
-                        style={{ display:"flex", flexDirection:"column", gap:"6px", background:"rgba(5,1,18,0.75)", backdropFilter:"blur(16px)", border:"1px solid rgba(167,139,250,0.2)", borderRadius:"16px", padding:"10px" }}>
+                        style={{ display:"flex", flexDirection:"column", gap:"6px", background:"rgba(5,1,18,0.82)", backdropFilter:"blur(16px)", border:"1px solid rgba(167,139,250,0.3)", borderRadius:"16px", padding:"10px" }}>
                         {MODE_KEYS.map(key => {
                             const mode = SKY_MODES[key];
                             const isActive = currentMode === key;
                             return (
-                                <motion.button key={key} onClick={() => { onSelect(key); setExpanded(false); }} whileHover={{ x:3 }}
-                                    style={{ display:"flex", alignItems:"center", gap:"10px", background:isActive?"rgba(139,92,246,0.25)":"transparent", border:isActive?"1px solid rgba(167,139,250,0.4)":"1px solid transparent", borderRadius:"10px", padding:"6px 10px", cursor:"pointer", transition:"all 0.2s" }}>
-                                    <div style={{ width:22, height:22, borderRadius:"50%", flexShrink:0, background:`linear-gradient(to bottom,${mode.swatch[0]},${mode.swatch[2]})`, border:isActive?"2px solid rgba(233,213,255,0.7)":"1.5px solid rgba(167,139,250,0.3)", boxShadow:isActive?"0 0 8px rgba(167,139,250,0.5)":"none" }} />
-                                    <span style={{ fontFamily:"'DM Mono',monospace", fontSize:"10px", letterSpacing:"1.5px", textTransform:"uppercase", color:isActive?"#e9d5ff":"rgba(196,165,253,0.65)", whiteSpace:"nowrap" }}>{mode.icon} {key}</span>
+                                <motion.button key={key} type="button" onClick={() => { onSelect(key); setExpanded(false); }} whileHover={{ x:3 }} aria-pressed={isActive}
+                                    style={{ display:"flex", alignItems:"center", gap:"10px", background:isActive?"rgba(139,92,246,0.3)":"transparent", border:isActive?"1px solid rgba(196,181,253,0.5)":"1px solid transparent", borderRadius:"10px", padding:"7px 12px", cursor:"pointer", transition:"all 0.2s" }}>
+                                    <div style={{ width:24, height:24, borderRadius:"50%", flexShrink:0, background:`linear-gradient(to bottom,${mode.swatch[0]},${mode.swatch[2]})`, border:isActive?"2px solid rgba(233,213,255,0.8)":"1.5px solid rgba(167,139,250,0.4)", boxShadow:isActive?"0 0 8px rgba(167,139,250,0.5)":"none" }} />
+                                    <span style={{ fontFamily:"'DM Mono',monospace", fontSize:"13px", letterSpacing:"1.2px", textTransform:"uppercase", color:isActive?"#ffffff":"#d8c8f5", whiteSpace:"nowrap" }}>{mode.icon} {key}</span>
                                 </motion.button>
                             );
                         })}
@@ -159,33 +199,35 @@ function SkySelector({ currentMode, onSelect }) {
     );
 }
 
+/* ─────────────────────────────────────────────────────────────
+   APP
+   ───────────────────────────────────────────────────────────── */
 export default function App() {
-    // `modeKey` es el modo de cielo activo; `section` controla si se muestra
-    // la página principal o la sección (sobre mi)
     const [modeKey, setModeKey] = useState(getInitialMode);
     const [section, setSection] = useState("hero");
     const isMobile = useIsMobile();
+    const reduce   = useReducedMotion();
 
-    const sky     = SKY_MODES[modeKey];
-    const isNight = sky.label === "noche";
-    const isDark  = sky.label === "noche" || sky.label === "atardecer" || sky.label === "amanecer";
+    const sky       = { ...SKY_MODES[modeKey], key: modeKey };
+    const ui        = sky.ui;
+    const isNight   = sky.label === "noche";
     const isDaytime = sky.label === "mediodia";
 
-    // Datasets según dispositivo — móvil usa versiones reducidas
+    // Al cambiar de sección, volver arriba (antes se quedaba a mitad de scroll)
+    useEffect(() => { window.scrollTo({ top: 0 }); }, [section]);
+
     const activeStars     = isMobile ? starsMobile     : stars;
     const activeCloudsFar = isMobile ? cloudsFarMobile : cloudsFar;
     const activeCloudsMid = isMobile ? cloudsMidMobile : cloudsMid;
 
-    // Renderiza una capa de nubes. No se muestran en modo noche.
-    // Cada nube recorre la pantalla de izquierda a derecha en bucle infinito.
+    // Nubes con CSS animation (sin JS por frame). Ocultas de noche.
     const renderClouds = (list, blurBase, zIdx, opacityMult = 1) => {
         if (isNight) return null;
         return list.map((cloud, i) => {
             const cloudW = cloud.base * 2.4;
             return (
-                <motion.div key={i} initial={{ x:-cloudW-80 }} animate={{ x:"120vw" }}
-                    transition={{ duration:cloud.duration, repeat:Infinity, ease:"linear", delay:cloud.delay }}
-                    style={{ position:"absolute", top:`${cloud.y}%`, zIndex:zIdx, pointerEvents:"none" }}>
+                <div key={i} className="sky-cloud" aria-hidden="true"
+                    style={{ top:`${cloud.y}%`, zIndex:zIdx, "--w":`${cloudW}px`, "--d":`${cloud.duration}s`, "--dl":`${cloud.delay}s` }}>
                     <div style={{ position:"relative", width:cloudW, height:cloud.base*0.9 }}>
                         {cloud.blobs.map((blob, bi) => (
                             <div key={bi} style={{ position:"absolute", left:blob.x, top:blob.y, width:blob.w, height:blob.h, borderRadius:"50%",
@@ -194,28 +236,37 @@ export default function App() {
                                 filter:`blur(${blurBase+blob.blurExtra-bi*0.5}px)` }} />
                         ))}
                     </div>
-                </motion.div>
+                </div>
             );
         });
     };
 
+    // Variables CSS: cualquier componente puede usar var(--text), var(--panel)...
+    const themeVars = {
+        "--text": ui.text, "--text-muted": ui.muted, "--accent": ui.accent,
+        "--panel": ui.panel, "--panel-border": ui.border,
+        color: ui.text,
+    };
+
     return (
         <>
+            <style>{GLOBAL_CSS}</style>
+
             <SkySelector currentMode={modeKey} onSelect={setModeKey} />
 
-            {/* CIELO FIJO */}
-            <div style={{ position:"fixed", top:0, left:0, right:0, bottom:0, background:`linear-gradient(to bottom,${sky.top} 0%,${sky.mid} 45%,${sky.bottom} 100%)`, transition:"background 2s ease", zIndex:0, overflow:"hidden" }}>
+            {/* CIELO FIJO (decorativo) */}
+            <div aria-hidden="true" style={{ position:"fixed", inset:0, background:`linear-gradient(to bottom,${sky.top} 0%,${sky.mid} 45%,${sky.bottom} 100%)`, transition:"background 2s ease", zIndex:0, overflow:"hidden" }}>
                 {isNight && <MilkyWay />}
                 {isNight && <Nebulae />}
 
-                 {/* Sol — visible solo en mediodía */}
-                <motion.div initial={false} animate={{ opacity:isDaytime?1:0, scale:isDaytime?[1,1.04,1]:0.8 }}
-                    transition={{ opacity:{duration:1.5}, scale:isDaytime?{duration:8,repeat:Infinity,ease:"easeInOut"}:{duration:1.5} }}
+                {/* Sol */}
+                <motion.div initial={false} animate={{ opacity:isDaytime?1:0, scale:isDaytime&&!reduce?[1,1.04,1]:0.9 }}
+                    transition={{ opacity:{duration:1.5}, scale:isDaytime&&!reduce?{duration:8,repeat:Infinity,ease:"easeInOut"}:{duration:1.5} }}
                     style={{ position:"absolute", top:"8%", right:"11%", width:56, height:56, borderRadius:"50%", background:"radial-gradient(circle at 40% 35%,#ffe4f0,#f9a8d4)", boxShadow:"0 0 60px 25px rgba(249,168,212,0.45),0 0 120px 50px rgba(167,139,250,0.2)", zIndex:2, pointerEvents:"none" }} />
 
-                {/* Luna con cráteres — visible en amanecer/atardecer/noche */}
-                <motion.div initial={false} animate={{ opacity:!isDaytime?1:0, scale:!isDaytime?[1,1.03,1]:0.8 }}
-                    transition={{ opacity:{duration:1.5}, scale:!isDaytime?{duration:9,repeat:Infinity,ease:"easeInOut"}:{duration:1.5} }}
+                {/* Luna */}
+                <motion.div initial={false} animate={{ opacity:!isDaytime?1:0, scale:!isDaytime&&!reduce?[1,1.03,1]:0.9 }}
+                    transition={{ opacity:{duration:1.5}, scale:!isDaytime&&!reduce?{duration:9,repeat:Infinity,ease:"easeInOut"}:{duration:1.5} }}
                     style={{ position:"absolute", top:"9%", right:"12%", width:44, height:44, borderRadius:"50%", background:"radial-gradient(circle at 32% 28%,#f5efff,#c4b5fd)", boxShadow:"0 0 40px 16px rgba(167,139,250,0.35),0 0 80px 30px rgba(109,40,217,0.15)", zIndex:2, overflow:"hidden", pointerEvents:"none" }}>
                     <div style={{ position:"absolute", width:"24%", height:"24%", borderRadius:"50%", background:"rgba(139,92,246,0.22)", top:"26%", left:"20%" }} />
                     <div style={{ position:"absolute", width:"16%", height:"16%", borderRadius:"50%", background:"rgba(139,92,246,0.16)", top:"56%", left:"54%" }} />
@@ -223,43 +274,39 @@ export default function App() {
                     <div style={{ position:"absolute", width:"8%",  height:"8%",  borderRadius:"50%", background:"rgba(139,92,246,0.12)", top:"68%", left:"28%" }} />
                 </motion.div>
 
-                {/* Halo suave alrededor de la luna */}
                 {!isDaytime && (
                     <motion.div initial={{ opacity:0 }} animate={{ opacity:0.5 }} transition={{ duration:2 }}
                         style={{ position:"absolute", top:"4%", right:"7%", width:120, height:120, borderRadius:"50%", background:"radial-gradient(circle,rgba(196,165,253,0.12) 0%,transparent 70%)", filter:"blur(8px)", zIndex:1, pointerEvents:"none" }} />
                 )}
 
-                {/* Campo de estrellas — visible en noche/amanecer/atardecer.
-                    En amanecer/atardecer se muestran menos estrellas */}
-                {(sky.label==="noche"||sky.label==="amanecer"||sky.label==="atardecer") &&
-                    stars.map(star => {
-                        const modeMult = sky.label==="noche"?1:sky.label==="atardecer"?0.35:0.2;
-                        const showStar = isNight||star.layer==="near"||(star.layer==="mid"&&star.id%3===0);
-                        if (!showStar) return null;
-                        const opacityMax = star.opacity * modeMult;
-                        return (
-                            <motion.div key={star.id}
-                                animate={{ opacity:[opacityMax*0.5,opacityMax,opacityMax*0.5], scale:star.layer==="near"?[1,1.15,1]:[1,1.05,1] }}
-                                transition={{ duration:star.duration, repeat:Infinity, ease:"easeInOut", delay:star.delay }}
-                                style={{ position:"absolute", left:`${star.x}%`, top:`${star.y}%`,
-                                    width:star.layer==="near"?star.size*1.6:star.size, height:star.layer==="near"?star.size*1.6:star.size,
-                                    borderRadius:"50%", background:star.color,
-                                    boxShadow:isNight&&star.layer==="near"?`0 0 ${star.size*3}px ${star.size}px rgba(196,165,253,0.55)`:isNight&&star.layer==="mid"?`0 0 ${star.size*2}px ${star.size*0.5}px rgba(196,165,253,0.3)`:"none",
-                                    zIndex:star.layer==="near"?3:star.layer==="mid"?2:1 }} />
-                        );
-                    })
-                }
+                {/* Estrellas: ahora usa activeStars (móvil = 60) y CSS keyframes */}
+                {!isDaytime && activeStars.map(star => {
+                    const modeMult = isNight ? 1 : sky.label === "atardecer" ? 0.35 : 0.2;
+                    const showStar = isNight || star.layer === "near" || (star.layer === "mid" && star.id % 3 === 0);
+                    if (!showStar) return null;
+                    const size = star.layer === "near" ? star.size * 1.6 : star.size;
+                    return (
+                        <div key={star.id} className="sky-star"
+                            style={{ left:`${star.x}%`, top:`${star.y}%`, width:size, height:size, background:star.color,
+                                "--o": star.opacity * modeMult, "--d": `${star.duration}s`, "--dl": `${star.delay}s`,
+                                boxShadow:isNight&&star.layer==="near"?`0 0 ${star.size*3}px ${star.size}px rgba(196,165,253,0.55)`:isNight&&star.layer==="mid"?`0 0 ${star.size*2}px ${star.size*0.5}px rgba(196,165,253,0.3)`:"none",
+                                zIndex:star.layer==="near"?3:star.layer==="mid"?2:1 }} />
+                    );
+                })}
 
-                {/* Nubes — 3 capas de profundidad, ocultas en modo noche (ver renderClouds) */}
-                {renderClouds(cloudsFar,  9, 2, 0.85)}
-                {renderClouds(cloudsMid,  7, 3, 0.95)}
+                {/* Nubes: capas reducidas en móvil, sin la capa "near" */}
+                {renderClouds(activeCloudsFar, 9, 2, 0.85)}
+                {renderClouds(activeCloudsMid, 7, 3, 0.95)}
                 {!isMobile && renderClouds(cloudsNear, 5, 4, 0.75)}
             </div>
 
             {/* CONTENIDO */}
             <AnimatePresence mode="wait">
                 {section === "hero" && (
-                    <div key="hero" style={{ position:"relative", zIndex:1 }}>
+                    <motion.main key="hero" id="contenido"
+                        initial={reduce ? false : { opacity:0 }} animate={{ opacity:1 }} exit={{ opacity:0 }}
+                        transition={{ duration:0.25 }}
+                        style={{ position:"relative", zIndex:1, ...themeVars }}>
                         <Hero
                             sky={sky}
                             onNameClick={() => setSection("sobremi")}
@@ -267,12 +314,12 @@ export default function App() {
                         <Projects    sky={sky} />
                         <Habilidades sky={sky} />
                         <Contacto    sky={sky} />
-                    </div>
+                    </motion.main>
                 )}
                 {section === "sobremi" && (
                     <SobreMi
                         key="sobremi"
-                        sky= {sky}
+                        sky={sky}
                         isNight={isNight}
                         onBack={() => setSection("hero")}
                     />
